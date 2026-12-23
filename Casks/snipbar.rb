@@ -7,7 +7,13 @@ cask "snipbar" do
   desc "Screen snipping tool with a global keyboard shortcut"
   homepage "https://github.com/joeyxmonkey/SnipBar"
 
-  depends_on macos: :sonoma
+  depends_on macos: ">= :sonoma"
 
   app "SnipBar.app"
+
+  uninstall quit: "com.snipbar.capture"
+
+  zap trash: [
+    "~/Library/Preferences/com.snipbar.capture.plist",
+  ]
 end

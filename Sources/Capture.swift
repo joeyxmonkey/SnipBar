@@ -24,12 +24,21 @@ func cropImage(_ image: CGImage, to selection: CGRect, scale: CGSize, outline: [
     guard !bounds.isEmpty, let cropped = image.cropping(to: bounds) else { return nil }
     guard !outline.isEmpty else { return cropped }
 
-    let colorSpace = cropped.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
-        ?? CGColorSpaceCreateDeviceRGB()
-    guard let context = CGContext(data: nil, width: cropped.width, height: cropped.height,
-                                  bitsPerComponent: 8, bytesPerRow: 0,
-                                  space: colorSpace,
-                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    let preferredSpace = cropped.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+    let candidateSpaces: [CGColorSpace] = [
+        preferredSpace,
+        CGColorSpace(name: CGColorSpace.displayP3),
+        CGColorSpace(name: CGColorSpace.sRGB),
+        CGColorSpaceCreateDeviceRGB()
+    ].compactMap { $0 }
+    // Extended/10-bit/HDR display color spaces can fail 8-bit CGContext creation on Apple Silicon;
+    // fall back through standard RGB spaces so Freeform captures never silently drop.
+    guard let context = candidateSpaces.lazy.compactMap({ space in
+        CGContext(data: nil, width: cropped.width, height: cropped.height,
+                  bitsPerComponent: 8, bytesPerRow: 0,
+                  space: space,
+                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+    }).first else { return nil }
     let path = CGMutablePath()
     path.addLines(between: outline.map {
         CGPoint(x: $0.x * scale.width - bounds.minX,
@@ -159,15 +168,10 @@ extension Capture {
             $0.owningApplication?.processID != ProcessInfo.processInfo.processIdentifier
         })
         let displays = Dictionary(uniqueKeysWithValues: content.displays.map { ($0.displayID, $0) })
-        let screens = NSScreen.screens
-        let snapshots = try await withThrowingTaskGroup(of: DisplaySnapshot.self) { group in
-            for screen in screens {
-                guard let id = screen.captureDisplayID, let display = displays[id] else { continue }
-                group.addTask { @MainActor in try await Capture.display(display, screen: screen, excluding: apps) }
-            }
-            var result: [DisplaySnapshot] = []
-            for try await snapshot in group { result.append(snapshot) }
-            return result
+        var snapshots: [DisplaySnapshot] = []
+        for screen in NSScreen.screens {
+            guard let id = screen.captureDisplayID, let display = displays[id] else { continue }
+            snapshots.append(try await Capture.display(display, screen: screen, excluding: apps))
         }
         guard !snapshots.isEmpty else { throw CaptureFailure.noDisplay }
         return (snapshots, windows)

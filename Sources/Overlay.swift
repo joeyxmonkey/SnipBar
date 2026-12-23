@@ -71,7 +71,10 @@ final class Overlay: ObservableObject {
                 surface.toolbar = toolbar
                 NSLayoutConstraint.activate([
                     toolbar.centerXAnchor.constraint(equalTo: surface.centerXAnchor),
-                    toolbar.topAnchor.constraint(equalTo: surface.topAnchor, constant: 32)
+                    toolbar.topAnchor.constraint(
+                        equalTo: surface.topAnchor,
+                        constant: max(32, snapshot.screen.safeAreaInsets.top + 12)
+                    )
                 ])
                 panel.makeKeyAndOrderFront(nil)
                 panel.makeFirstResponder(surface)
